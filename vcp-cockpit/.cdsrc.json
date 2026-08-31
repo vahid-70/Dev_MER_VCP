@@ -1,0 +1,11 @@
+{
+  "requires": {
+    "db": {
+      "kind": "sqlite",
+      "credentials": { "url": "db/vcp-local.db" }
+    }
+  },
+  "auth": { "kind": "mocked" },
+  "i18n": { "default_language": "en" }
+  
+}
