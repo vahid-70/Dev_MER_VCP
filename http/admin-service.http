@@ -1,0 +1,564 @@
+# ═══════════════════════════════════════════════════════════════════════════════
+# VCP COCKPIT — AdminService API Tests
+# Service path : /api/admin  (AdminService)
+# Project      : Merck B2B Price File & Webshop Integration
+#
+# Usage:
+#   - Install the "REST Client" VS Code extension (humao.rest-client)
+#   - Auth: mocked role via Authorization header (.cdsrc.json: auth.kind=mocked)
+#     Role required for ALL endpoints: VCPAdmin
+# ═══════════════════════════════════════════════════════════════════════════════
+
+@baseUrl     = http://localhost:4004
+@adminPath   = {{baseUrl}}/api/admin/AdminService
+@adminAuth   = VCPAdmin
+@customerNo  = 0000100001
+@materialNo  = 000000000100000001
+@conditionId = 00000000-0000-0000-0000-000000000000
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# SECTION 1 — CUSTOMERS
+# ═══════════════════════════════════════════════════════════════════════════════
+
+### 1.1 List all customers — top 20, key fields
+#
+# ── RESPONSE SCHEMA (Customers entity) ───────────────────────────────────────
+# Field            | Type       | Description
+# -----------------|------------|----------------------------------------------
+# customerNo       | String(10) | S/4 customer number (KNA1-KUNNR) — KEY
+# name             | String(100)| Customer name (KNA1-NAME1)
+# salesOrg         | String(4)  | Sales Organisation (KNVV-VKORG)
+# distributionCh   | String(2)  | Distribution Channel (KNVV-VTWEG)
+# division         | String(2)  | Division (KNVV-SPART)
+# currency         | String(3)  | Document currency (KNVV-WAERS)
+# pricingGroup     | String(2)  | Pricing group (KNVV-KONDA) — KOMK-KONDA
+# customerGroup    | String(2)  | Customer group (KNVV-KDGRP) — KOMK-KDGRP
+# priceListType    | String(2)  | Price list type (KNVV-PLTYP) — KOMK-PLTYP
+# incoterms1       | String(3)  | Incoterms (KNVV-INCO1)
+# salesGroup       | String(3)  | Sales group (KNVV-VKGRP)
+# taxCode          | String(2)  | Tax code (KNVV-MWSKZ)
+# taxClass1        | String(1)  | Tax classification (KNVV-TAXK1)
+# custPricingProc  | String(1)  | Pricing procedure determination (KNVV-KALKS)
+# shippingCond     | String(2)  | Shipping conditions (KNVV-VSBED)
+# country          | String(3)  | Country code (KNA1-LAND1)
+# region           | String(3)  | Region/State (KNA1-REGIO)
+# custClassGrp2    | String(2)  | Customer class group 2 (KDKG2)
+# hierNode1..5     | String(10) | Customer hierarchy nodes (KNVH-HIENR01..05)
+# shipToNo         | String(10) | Ship-to partner (KNVP-KUNN2)
+# departureCountry | String(3)  | Departure country (via Route Determination)
+# custGrp1         | String(3)  | Custom Z-field: ZZKVGR1
+# custGrp2         | String(3)  | Custom Z-field: ZZKVGR2
+# orderChannelType | String(4)  | Order channel type: ZZBSARK
+# createdAt        | DateTime   | managed — set on INSERT
+# modifiedAt       | DateTime   | managed — set on PATCH
+#
+GET {{adminPath}}/Customers?$top=20&$select=customerNo,name,salesOrg,distributionCh,currency,country&$orderby=customerNo asc
+Authorization: {{adminAuth}}
+
+# ── EXPECTED RESPONSE (200 OK) ────────────────────────────────────────────────
+# {
+#   "@odata.context": "$metadata#Customers",
+#   "value": [
+#     {
+#       "customerNo":     "0000100001",
+#       "name":           "Merck Test Customer",
+#       "salesOrg":       "US01",
+#       "distributionCh": "10",
+#       "currency":       "USD",
+#       "country":        "US"
+#     }
+#   ]
+# }
+
+###
+
+### 1.2 Filter customers by sales org
+GET {{adminPath}}/Customers?$filter=salesOrg eq 'US01'&$top=20&$orderby=customerNo asc
+Authorization: {{adminAuth}}
+
+###
+
+### 1.3 Single customer — all fields
+GET {{adminPath}}/Customers/{{customerNo}}
+Authorization: {{adminAuth}}
+
+# ── EXPECTED RESPONSE (200 OK) ────────────────────────────────────────────────
+# {
+#   "customerNo": "0000100001",  "name": "Merck Test Customer",
+#   "salesOrg": "US01",          "distributionCh": "10",
+#   "division": "10",            "currency": "USD",
+#   "pricingGroup": "01",        "customerGroup": "01",
+#   "priceListType": "B1",       "incoterms1": "CIF",
+#   "salesGroup": "US1",         "taxCode": "O1",
+#   "taxClass1": "1",            "custPricingProc": "B",
+#   "shippingCond": "01",        "country": "US",
+#   "region": "NJ",              "hierNode1": "US001",
+#   "hierNode2": "US010",        "shipToNo": "0000100002",
+#   "departureCountry": "US",    "custGrp1": "A01",
+#   "custGrp2": "B01",           "orderChannelType": "WEB",
+#   "createdAt": "2026-01-01T00:00:00.000Z",
+#   "modifiedAt": "2026-01-01T00:00:00.000Z"
+# }
+# ── ERROR RESPONSES ──────────────────────────────────────────────────────────
+# 404 — customer not found
+
+###
+
+### 1.4 Create a new customer
+#
+# ── REQUEST SCHEMA ───────────────────────────────────────────────────────────
+# customerNo is the KEY — must be unique. Do NOT provide createdAt/modifiedAt.
+#
+POST {{adminPath}}/Customers
+Content-Type: application/json
+Authorization: {{adminAuth}}
+
+{
+  "customerNo":       "0000100001",
+  "name":             "Merck Test Customer",
+  "salesOrg":         "US01",
+  "distributionCh":   "10",
+  "division":         "10",
+  "currency":         "USD",
+  "pricingGroup":     "01",
+  "customerGroup":    "01",
+  "priceListType":    "B1",
+  "incoterms1":       "CIF",
+  "salesGroup":       "US1",
+  "taxCode":          "O1",
+  "taxClass1":        "1",
+  "custPricingProc":  "B",
+  "shippingCond":     "01",
+  "country":          "US",
+  "region":           "NJ",
+  "hierNode1":        "US001",
+  "hierNode2":        "US010",
+  "shipToNo":         "0000100002",
+  "departureCountry": "US",
+  "custGrp1":         "A01",
+  "custGrp2":         "B01",
+  "orderChannelType": "WEB"
+}
+
+# ── EXPECTED RESPONSE (201 Created) ──────────────────────────────────────────
+# { ... full customer object, same shape as 1.3 ... }
+# ── ERROR RESPONSES ──────────────────────────────────────────────────────────
+# 409 — customerNo already exists
+
+###
+
+### 1.5 Update a customer — partial PATCH
+#
+# ── REQUEST SCHEMA ───────────────────────────────────────────────────────────
+# Only include fields to update. customerNo (KEY) cannot be changed.
+#
+PATCH {{adminPath}}/Customers/{{customerNo}}
+Content-Type: application/json
+Authorization: {{adminAuth}}
+
+{
+  "pricingGroup":  "02",
+  "priceListType": "B2",
+  "shippingCond":  "02"
+}
+
+# ── EXPECTED RESPONSE (204 No Content) — empty body ──────────────────────────
+# ── ERROR RESPONSES ──────────────────────────────────────────────────────────
+# 404 — customerNo not found
+
+###
+
+### 1.6 Delete a customer
+DELETE {{adminPath}}/Customers/{{customerNo}}
+Authorization: {{adminAuth}}
+
+# ── EXPECTED RESPONSE (204 No Content) — empty body ──────────────────────────
+# ── ERROR RESPONSES ──────────────────────────────────────────────────────────
+# 404 — customerNo not found
+
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# SECTION 2 — MATERIALS
+# ═══════════════════════════════════════════════════════════════════════════════
+
+### 2.1 List all materials — top 20, key fields
+#
+# ── RESPONSE SCHEMA (Materials entity) ───────────────────────────────────────
+# Field            | Type          | Description
+# -----------------|---------------|--------------------------------------------
+# materialNo       | String(40)    | S/4 MATNR (NVARCHAR40 via SLT) — KEY
+# description      | String(100)   | MAKT-MAKTX (localized)
+# descriptionLong  | String(300)   | MAKT-MAKTG (localized)
+# division         | String(2)     | MVKE-SPART — KOMP-SPART
+# pricingRefMat    | String(40)    | MVKE-PMATN — KOMP-PMATN
+# matPricingGroup  | String(2)     | MVKE-KONDM — KOMP-KONDM
+# rebateGroup      | String(2)     | MVKE-BONUS — KOMP-BONUS
+# crossDistStatus  | String(2)     | MVKE-VMSTA (B2B output)
+# materialType     | String(4)     | MARA-MTART: ZCHM | ZRAW | HAWA | FERT
+# baseUnit         | String(3)     | MARA-MEINS (KG, EA, L...)
+# productHierarchy | String(18)    | MARA-PRODH
+# matStatus        | String(2)     | MARA-MSTAE (cross-plant status)
+# itemCatGrp       | String(4)     | MARA-MTPOS_MARA (Chemical Indicator logic)
+# freightGroup     | String(8)     | MARA-MFRGR
+# transportGroup   | String(4)     | MARA-TRAGR
+# grossWeight      | Decimal(13,3) | MARA-BRGEW
+# netWeight        | Decimal(13,3) | MARA-NTGEW
+# weightUnit       | String(3)     | MARA-GEWEI
+# volume           | Decimal(13,3) | MARA-VOLUM
+# volumeUnit       | String(3)     | MARA-VOLEH
+# brand            | String(3)     | MARA-BRAND_ID
+# hazardous        | String(1)     | MARA-KZUMW
+# sbu              | String(10)    | Z-field: ZZMAT_SBU
+# loadingGroup     | String(4)     | MARA-LADGR
+# casNumber        | String(15)    | MARA-CASNR
+# tariffCode       | String(17)    | Commodity/tariff code
+# createdAt        | DateTime      | managed — INSERT
+# modifiedAt       | DateTime      | managed — PATCH
+#
+GET {{adminPath}}/Materials?$top=20&$select=materialNo,description,materialType,division,matPricingGroup,baseUnit,matStatus&$orderby=materialNo asc
+Authorization: {{adminAuth}}
+
+# ── EXPECTED RESPONSE (200 OK) ────────────────────────────────────────────────
+# {
+#   "@odata.context": "$metadata#Materials",
+#   "value": [
+#     {
+#       "materialNo":      "000000000100000001",
+#       "description":     "Test Chemical Material",
+#       "materialType":    "ZCHM",
+#       "division":        "10",
+#       "matPricingGroup": "01",
+#       "baseUnit":        "KG",
+#       "matStatus":       "01"
+#     }
+#   ]
+# }
+
+###
+
+### 2.2 Filter materials by type
+GET {{adminPath}}/Materials?$filter=materialType eq 'ZCHM'&$top=20
+Authorization: {{adminAuth}}
+
+###
+
+### 2.3 Filter materials by pricing group and active status
+GET {{adminPath}}/Materials?$filter=matPricingGroup eq '01' and matStatus ne 'ZZ'&$top=20
+Authorization: {{adminAuth}}
+
+###
+
+### 2.4 Single material — all fields
+GET {{adminPath}}/Materials/{{materialNo}}
+Authorization: {{adminAuth}}
+
+# ── EXPECTED RESPONSE (200 OK) ────────────────────────────────────────────────
+# {
+#   "materialNo": "000000000100000001",  "description": "Test Chemical Material",
+#   "materialType": "ZCHM",             "division": "10",
+#   "matPricingGroup": "01",            "rebateGroup": "01",
+#   "baseUnit": "KG",                   "productHierarchy": "4700100000000000001",
+#   "grossWeight": 10.500,              "netWeight": 10.000,
+#   "weightUnit": "KG",                 "volume": 8.500,
+#   "volumeUnit": "L",                  "brand": "MRK",
+#   "hazardous": "X",                   "matStatus": "01",
+#   "sbu": "LSC",                       "freightGroup": "CHEM",
+#   "loadingGroup": "0001",             "casNumber": "7732-18-5",
+#   "createdAt": "2026-01-01T00:00:00.000Z",
+#   "modifiedAt": "2026-01-01T00:00:00.000Z"
+# }
+# ── ERROR RESPONSES ──────────────────────────────────────────────────────────
+# 404 — material not found
+
+
+###
+
+### 2.5 Create a new material
+#
+# ── REQUEST SCHEMA ───────────────────────────────────────────────────────────
+# materialNo is the KEY — NVARCHAR(40) (SLT extended format). Do NOT provide createdAt/modifiedAt.
+#
+POST {{adminPath}}/Materials
+Content-Type: application/json
+Authorization: {{adminAuth}}
+
+{
+  "materialNo":       "000000000100000001",
+  "description":      "Test Chemical Material",
+  "materialType":     "ZCHM",
+  "division":         "10",
+  "matPricingGroup":  "01",
+  "rebateGroup":      "01",
+  "baseUnit":         "KG",
+  "productHierarchy": "4700100000000000001",
+  "grossWeight":      10.500,
+  "netWeight":        10.000,
+  "weightUnit":       "KG",
+  "volume":           8.500,
+  "volumeUnit":       "L",
+  "brand":            "MRK",
+  "hazardous":        "X",
+  "matStatus":        "01",
+  "sbu":              "LSC",
+  "freightGroup":     "CHEM",
+  "loadingGroup":     "0001",
+  "casNumber":        "7732-18-5",
+  "tariffCode":       "28011000000000000"
+}
+
+# ── EXPECTED RESPONSE (201 Created) ──────────────────────────────────────────
+# { ... full material object, same shape as 2.4 response ... }
+# ── ERROR RESPONSES ──────────────────────────────────────────────────────────
+# 409 — materialNo already exists
+
+###
+
+### 2.6 Update a material — partial PATCH
+PATCH {{adminPath}}/Materials/{{materialNo}}
+Content-Type: application/json
+Authorization: {{adminAuth}}
+
+{
+  "matPricingGroup": "02",
+  "matStatus":       "02",
+  "sbu":             "BIO"
+}
+
+# ── EXPECTED RESPONSE (204 No Content) — empty body ──────────────────────────
+# ── ERROR RESPONSES ──────────────────────────────────────────────────────────
+# 404 — materialNo not found
+
+###
+
+### 2.7 Delete a material
+DELETE {{adminPath}}/Materials/{{materialNo}}
+Authorization: {{adminAuth}}
+
+# ── EXPECTED RESPONSE (204 No Content) — empty body ──────────────────────────
+# ── ERROR RESPONSES ──────────────────────────────────────────────────────────
+# 404 — materialNo not found
+
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# SECTION 3 — PRICING CONDITIONS
+# ═══════════════════════════════════════════════════════════════════════════════
+
+### 3.1 List all conditions — top 20, ordered by date
+#
+# ── RESPONSE SCHEMA (Conditions projection on PricingConditions) ──────────────
+# Field               | Type          | Description
+# --------------------|---------------|------------------------------------------
+# ID                  | UUID          | Auto-generated (cuid) — KEY
+# conditionType       | String(4)     | ZR02 | ZR00 | ZRCU | ZMAT | ZMPH | ZMPG | RA01
+# salesOrg            | String(4)     | Sales Organisation (VKORG)
+# distributionCh      | String(2)     | Distribution Channel (VTWEG)
+# customer_customerNo | String(10)    | FK to Customers (null = not customer-specific)
+# material_materialNo | String(40)    | FK to Materials (null = not material-specific)
+# validFrom           | Date          | Condition validity start date
+# validTo             | Date          | Validity end (9999-12-31 = open-ended)
+# amount              | Decimal(15,2) | Condition rate / price
+# currency            | String(3)     | ISO currency code (e.g. USD)
+# scaleBasis          | String(1)     | Scale base: C=Quantity | B=Value
+# conditionUnit       | String(3)     | Unit for amount (KG, EA, %)
+# isDeleted           | Boolean       | SLT soft-delete flag (true = inactive in S/4)
+# createdAt           | DateTime      | managed — INSERT
+# modifiedAt          | DateTime      | managed — PATCH
+#
+GET {{adminPath}}/Conditions?$top=20&$select=ID,conditionType,salesOrg,distributionCh,amount,currency,validFrom,validTo,isDeleted&$orderby=validFrom desc
+Authorization: {{adminAuth}}
+
+# ── EXPECTED RESPONSE (200 OK) ────────────────────────────────────────────────
+# {
+#   "@odata.context": "$metadata#Conditions",
+#   "value": [
+#     {
+#       "ID":             "a0b1c2d3-e4f5-6789-abcd-ef0123456789",
+#       "conditionType":  "ZR02",
+#       "salesOrg":       "US01",
+#       "distributionCh": "10",
+#       "amount":         12.50,
+#       "currency":       "USD",
+#       "validFrom":      "2026-01-01",
+#       "validTo":        "2026-12-31",
+#       "isDeleted":      false
+#     }
+#   ]
+# }
+
+###
+
+### 3.2 Filter by condition type and sales org
+GET {{adminPath}}/Conditions?$filter=conditionType eq 'ZR02' and salesOrg eq 'US01' and isDeleted eq false&$top=20
+Authorization: {{adminAuth}}
+
+###
+
+### 3.3 Filter conditions by customer
+GET {{adminPath}}/Conditions?$filter=customer_customerNo eq '0000100001' and isDeleted eq false&$top=50
+Authorization: {{adminAuth}}
+
+###
+
+### 3.4 Filter conditions by material
+GET {{adminPath}}/Conditions?$filter=material_materialNo eq '000000000100000001' and isDeleted eq false
+Authorization: {{adminAuth}}
+
+###
+
+### 3.5 Single condition — all fields
+GET {{adminPath}}/Conditions/{{conditionId}}
+Authorization: {{adminAuth}}
+
+# ── EXPECTED RESPONSE (200 OK) ────────────────────────────────────────────────
+# {
+#   "ID": "a0b1c2d3-e4f5-6789-abcd-ef0123456789",
+#   "conditionType": "ZR02",      "salesOrg": "US01",
+#   "distributionCh": "10",       "customer_customerNo": "0000100001",
+#   "material_materialNo": "000000000100000001",
+#   "validFrom": "2026-01-01",    "validTo": "2026-12-31",
+#   "amount": 12.50,              "currency": "USD",
+#   "scaleBasis": "C",            "conditionUnit": "KG",
+#   "isDeleted": false,           "createdAt": "2026-01-01T00:00:00.000Z",
+#   "modifiedAt": "2026-01-01T00:00:00.000Z"
+# }
+# ── ERROR RESPONSES ──────────────────────────────────────────────────────────
+# 404 — condition not found
+
+
+###
+
+### 3.6 Create a new pricing condition
+#
+# ── REQUEST SCHEMA ───────────────────────────────────────────────────────────
+# ID is auto-generated (cuid). Do NOT provide createdAt/modifiedAt.
+#
+POST {{adminPath}}/Conditions
+Content-Type: application/json
+Authorization: {{adminAuth}}
+
+{
+  "conditionType":  "ZR02",
+  "salesOrg":       "US01",
+  "distributionCh": "10",
+  "customer":       { "customerNo": "0000100001" },
+  "material":       { "materialNo": "000000000100000001" },
+  "validFrom":      "2026-01-01",
+  "validTo":        "2026-12-31",
+  "amount":         12.50,
+  "currency":       "USD",
+  "scaleBasis":     "C",
+  "conditionUnit":  "KG",
+  "isDeleted":      false
+}
+
+# ── EXPECTED RESPONSE (201 Created) ──────────────────────────────────────────
+# { ... full condition with generated UUID ID, same shape as 3.5 ... }
+# ── ERROR RESPONSES ──────────────────────────────────────────────────────────
+# 400 — invalid conditionType or missing required field
+
+###
+
+### 3.7 Update a condition — change amount or extend validity
+PATCH {{adminPath}}/Conditions/{{conditionId}}
+Content-Type: application/json
+Authorization: {{adminAuth}}
+
+{
+  "amount":  14.00,
+  "validTo": "2027-12-31"
+}
+
+# ── EXPECTED RESPONSE (204 No Content) — empty body ──────────────────────────
+# ── ERROR RESPONSES ──────────────────────────────────────────────────────────
+# 404 — condition not found
+
+###
+
+### 3.8 Soft-delete a condition — preferred; keeps audit trail
+PATCH {{adminPath}}/Conditions/{{conditionId}}
+Content-Type: application/json
+Authorization: {{adminAuth}}
+
+{
+  "isDeleted": true
+}
+
+# ── EXPECTED RESPONSE (204 No Content) — empty body ──────────────────────────
+
+###
+
+### 3.9 Hard-delete a condition — removes record permanently
+DELETE {{adminPath}}/Conditions/{{conditionId}}
+Authorization: {{adminAuth}}
+
+# ── EXPECTED RESPONSE (204 No Content) — empty body ──────────────────────────
+# ── ERROR RESPONSES ──────────────────────────────────────────────────────────
+# 404 — condition not found
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# SECTION 4 — triggerSync  (manual S/4HANA re-sync — future integration point)
+# Role required: VCPAdmin
+# ═══════════════════════════════════════════════════════════════════════════════
+
+### 4.1 Trigger sync for Customers
+#
+# ── REQUEST SCHEMA ───────────────────────────────────────────────────────────
+# Field  | Type   | Required | Allowed Values
+# -------|--------|----------|---------------------------------------------------
+# entity | String | YES      | "Customers" | "Materials" | "PricingConditions"
+#
+POST {{adminPath}}/triggerSync
+Content-Type: application/json
+Authorization: {{adminAuth}}
+
+{
+  "entity": "Customers"
+}
+
+# ── EXPECTED RESPONSE (200 OK) ────────────────────────────────────────────────
+# {
+#   "value": {
+#     "status": "OK",
+#     "count":  1250
+#   }
+# }
+# ── ERROR RESPONSES ──────────────────────────────────────────────────────────
+# 400 — unknown entity value
+# 503 — S/4HANA destination unreachable
+
+###
+
+### 4.2 Trigger sync for Materials
+POST {{adminPath}}/triggerSync
+Content-Type: application/json
+Authorization: {{adminAuth}}
+
+{
+  "entity": "Materials"
+}
+
+# ── EXPECTED RESPONSE (200 OK) ────────────────────────────────────────────────
+# {
+#   "value": { "status": "OK", "count": 8420 }
+# }
+
+###
+
+### 4.3 Trigger sync for PricingConditions
+POST {{adminPath}}/triggerSync
+Content-Type: application/json
+Authorization: {{adminAuth}}
+
+{
+  "entity": "PricingConditions"
+}
+
+# ── EXPECTED RESPONSE (200 OK) ────────────────────────────────────────────────
+# {
+#   "value": { "status": "OK", "count": 32000 }
+# }
+

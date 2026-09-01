@@ -1,0 +1,562 @@
+# ═══════════════════════════════════════════════════════════════════════════════
+# VCP COCKPIT — VCPService API Tests
+# Service path : /api/vcp  (VCPService)
+# Project      : Merck B2B Price File & Webshop Integration
+#
+# Usage:
+#   - Install the "REST Client" VS Code extension (humao.rest-client)
+#   - Set @baseUrl for your target environment
+#   - Paste a real jobId into @jobId after calling generatePriceList
+#   - Auth: mocked roles via Authorization header (.cdsrc.json: auth.kind=mocked)
+#     Roles: VCPManager | VCPViewer | WebshopSystem
+# ═══════════════════════════════════════════════════════════════════════════════
+
+@baseUrl     = http://localhost:4004
+@vcpPath     = {{baseUrl}}/api/vcp/VCPService
+@managerAuth = VCPManager
+@viewerAuth  = VCPViewer
+@webshopAuth = WebshopSystem
+@jobId       = 00000000-0000-0000-0000-000000000000
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# SECTION 1 — WEBSHOP: REAL-TIME PRICING
+# Role required: WebshopSystem
+# ═══════════════════════════════════════════════════════════════════════════════
+
+### 1.1 requestPricing
+# Passes a VCP Stateless Pricing API payload through CPI to VCP, returns
+# the priced response as a raw JSON string.
+#
+# ── REQUEST SCHEMA ───────────────────────────────────────────────────────────
+# Field   | Type        | Required | Description
+# --------|-------------|----------|------------------------------------------
+# payload | LargeString | YES      | Stringified VCP Stateless Pricing API JSON
+#
+# ── REQUEST BODY ─────────────────────────────────────────────────────────────
+POST {{vcpPath}}/requestPricing
+Content-Type: application/json
+Authorization: {{webshopAuth}}
+
+{
+  "payload": "{\"docCurrency\":\"USD\",\"pricingProcedure\":\"ZS10S1\",\"itemConditionsRequired\":true,\"accessDateList\":[{\"name\":\"KOMK-PRSDT\",\"value\":\"2026-09-01\"}],\"items\":[{\"itemId\":\"10\",\"quantity\":{\"value\":5,\"unit\":\"KG\"},\"productDetails\":{\"productId\":\"000000000100000001\"},\"attributes\":[{\"name\":\"KOMK-VKORG\",\"values\":[\"US01\"]},{\"name\":\"KOMK-VTWEG\",\"values\":[\"10\"]},{\"name\":\"KOMK-KUNNR\",\"values\":[\"0000100001\"]},{\"name\":\"KOMK-PLTYP\",\"values\":[\"B1\"]},{\"name\":\"KOMK-KONDA\",\"values\":[\"01\"]},{\"name\":\"KOMP-KONDM\",\"values\":[\"01\"]}]}]}"
+}
+
+# ── EXPECTED RESPONSE (200 OK) ────────────────────────────────────────────────
+# {
+#   "value": "{\"items\":[{\"itemId\":\"10\",\"netValue\":62.50,\"grossValue\":68.75,
+#     \"conditions\":[
+#       {\"conditionType\":\"ZR02\",\"conditionRate\":\"12.50\",\"conditionValue\":62.50,\"inactiveFlag\":\"W\"},
+#       {\"conditionType\":\"ZMPH\",\"conditionRate\":\"-5.00\",\"conditionValue\":-3.13,\"inactiveFlag\":\"W\"}
+#     ],\"currency\":\"USD\"}]}"
+# }
+# ── ERROR RESPONSES ──────────────────────────────────────────────────────────
+# 401 — missing WebshopSystem role
+# 500 — CPI unreachable or VCP returned an error
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# SECTION 2 — BATCH PRICE LIST: JOB LIFECYCLE
+# Role required: VCPManager
+# ═══════════════════════════════════════════════════════════════════════════════
+
+### 2.1 generatePriceList — mandatory fields only
+# Creates a PriceListJob (status=PENDING), fires async pipeline, returns jobId.
+# Copy returned jobId into @jobId above, then poll with 2.3.
+#
+# ── REQUEST SCHEMA ───────────────────────────────────────────────────────────
+# Field                | Type       | Required | Description
+# ---------------------|------------|----------|-------------------------------
+# salesOrg             | String(4)  | YES      | Sales Organisation (VKORG)
+# customerNo           | String(10) | YES      | Customer number range start (KUNNR)
+# customerNoTo         | String(10) | NO       | Customer number range end
+# validDate            | Date       | YES      | Pricing effective date (DATAB)
+# materialNo           | String(40) | NO       | Material number range start (MATNR)
+# materialNoTo         | String(40) | NO       | Material number range end
+# materialType         | String(4)  | NO       | SAP material type (MTART): ZCHM, ZRAW...
+# materialPricingGroup | String(2)  | NO       | Material pricing group (KONDM)
+# materialGroup3       | String(18) | NO       | Product hierarchy group 3 (PRODH3)
+# oldProductHierarchy  | String(18) | NO       | Old product hierarchy (ZZOLDPH2)
+# newProductHierarchy  | String(18) | NO       | New product hierarchy (ZZPRODH4)
+# division             | String(2)  | NO       | Division (SPART), single value
+# deliveringPlant      | String(4)  | NO       | Delivering plant (DWERK/WERKS)
+# materialStatus       | String(2)  | NO       | Cross-plant material status (MSTAE)
+# includeTax           | Boolean    | NO       | Trigger Tax_Determination CV (default: false)
+#
+POST {{vcpPath}}/generatePriceList
+Content-Type: application/json
+Authorization: {{managerAuth}}
+
+{
+  "salesOrg":   "US01",
+  "customerNo": "0000100001",
+  "validDate":  "2026-09-01"
+}
+
+# ── EXPECTED RESPONSE (200 OK) ────────────────────────────────────────────────
+# {
+#   "value": {
+#     "jobId":  "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+#     "status": "PENDING"
+#   }
+# }
+# ── ERROR RESPONSES ──────────────────────────────────────────────────────────
+# 400 — salesOrg / customerNo / validDate missing
+# 401 — missing VCPManager role
+
+###
+
+### 2.2 generatePriceList — full request with all optional filters
+#
+POST {{vcpPath}}/generatePriceList
+Content-Type: application/json
+Authorization: {{managerAuth}}
+
+{
+  "salesOrg":             "US01",
+  "customerNo":           "0000100001",
+  "customerNoTo":         "0000100099",
+  "validDate":            "2026-09-01",
+  "materialNo":           "000000000100000001",
+  "materialNoTo":         "000000000100000999",
+  "materialType":         "ZCHM",
+  "materialPricingGroup": "01",
+  "materialGroup3":       "4700000000000000001",
+  "oldProductHierarchy":  "4700000000000000001",
+  "newProductHierarchy":  "N100000000000000001",
+  "division":             "10",
+  "deliveringPlant":      "US10",
+  "materialStatus":       "01",
+  "includeTax":           false
+}
+
+# ── EXPECTED RESPONSE (200 OK) ────────────────────────────────────────────────
+# {
+#   "value": {
+#     "jobId":  "b2c3d4e5-f6a7-8901-bcde-f12345678901",
+#     "status": "PENDING"
+#   }
+# }
+
+###
+
+### 2.3 getPriceListStatus — poll until DONE or FAILED (~every 5s from UI)
+# progressPct = round(processedPackages / totalPackages * 100)
+#
+# ── FUNCTION PARAMETER SCHEMA ────────────────────────────────────────────────
+# Parameter | Type   | Required | Description
+# ----------|--------|----------|-------------------------------------------
+# jobId     | String | YES      | UUID returned by generatePriceList
+#
+GET {{vcpPath}}/getPriceListStatus(jobId='{{jobId}}')
+Authorization: {{managerAuth}}
+
+# ── EXPECTED RESPONSE — RUNNING (200 OK) ─────────────────────────────────────
+# {
+#   "value": {
+#     "status":            "RUNNING",
+#     "processedPackages": 2,
+#     "totalPackages":     5,
+#     "totalRecords":      4800,
+#     "progressPct":       40,
+#     "errorMessage":      null
+#   }
+# }
+# ── EXPECTED RESPONSE — DONE (200 OK) ────────────────────────────────────────
+# {
+#   "value": {
+#     "status":            "DONE",
+#     "processedPackages": 5,
+#     "totalPackages":     5,
+#     "totalRecords":      4800,
+#     "progressPct":       100,
+#     "errorMessage":      null
+#   }
+# }
+# ── EXPECTED RESPONSE — FAILED (200 OK) ──────────────────────────────────────
+# {
+#   "value": {
+#     "status":            "FAILED",
+#     "processedPackages": 2,
+#     "totalPackages":     5,
+#     "totalRecords":      4800,
+#     "progressPct":       40,
+#     "errorMessage":      "CPI connection timeout after 3 retries (batch 3)"
+#   }
+# }
+# ── ERROR RESPONSES ──────────────────────────────────────────────────────────
+# 404 — jobId not found
+
+###
+
+### 2.4 downloadPriceList — retrieve final CSV (only after status = DONE)
+#
+# ── REQUEST SCHEMA ───────────────────────────────────────────────────────────
+# Field | Type   | Required | Description
+# ------|--------|----------|------------------------------------------------
+# jobId | String | YES      | UUID of a completed (DONE) PriceListJob
+#
+POST {{vcpPath}}/downloadPriceList
+Content-Type: application/json
+Authorization: {{managerAuth}}
+
+{
+  "jobId": "{{jobId}}"
+}
+
+# ── EXPECTED RESPONSE (200 OK) ────────────────────────────────────────────────
+# {
+#   "value": {
+#     "csvContent": "Customer No,Customer Name,Material No,Material Description,List Price,Discount %,Discount Price,Customer Price,Best Price,Currency,...\n0000100001,Merck Test Customer,000000000100000001,Test Chemical Material,12.50,-5.00,11.88,11.00,11.00,USD,...\n"
+#   }
+# }
+# ── ERROR RESPONSES ──────────────────────────────────────────────────────────
+# 404 — jobId not found
+# 409 — job not complete yet (status: RUNNING / PENDING / FAILED)
+
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# SECTION 3 — PRICING REQUESTS  (Webshop request history — read-only)
+# Role required: VCPManager or VCPViewer
+# ═══════════════════════════════════════════════════════════════════════════════
+
+### 3.1 List all pricing requests — latest 20
+#
+# ── RESPONSE SCHEMA (PricingRequests projection) ─────────────────────────────
+# Field        | Type     | Description
+# -------------|----------|---------------------------------------------------
+# ID           | UUID     | Auto-generated key (cuid)
+# requestDate  | DateTime | When the webshop request arrived
+# customerName | String   | Resolved from customer.name (computed)
+# salesOrg     | String   | Resolved from customer.salesOrg (computed)
+# status       | String   | RECEIVED | PROCESSING | COMPLETED | ERROR
+# source       | String   | WEBSHOP | MANUAL | BATCH  (default: WEBSHOP)
+# createdAt    | DateTime | Set on INSERT (managed)
+# modifiedAt   | DateTime | Updated on PATCH (managed)
+# NOTE: requestPayload (raw webshop JSON) is excluded from this projection
+#
+GET {{vcpPath}}/PricingRequests?$top=20&$orderby=createdAt desc
+Authorization: {{managerAuth}}
+
+# ── EXPECTED RESPONSE (200 OK) ────────────────────────────────────────────────
+# {
+#   "@odata.context": "$metadata#PricingRequests",
+#   "value": [
+#     {
+#       "ID":           "c3d4e5f6-a7b8-9012-cdef-123456789012",
+#       "requestDate":  "2026-09-01T14:23:00.000Z",
+#       "customerName": "Merck Test Customer",
+#       "salesOrg":     "US01",
+#       "status":       "COMPLETED",
+#       "source":       "WEBSHOP",
+#       "createdAt":    "2026-09-01T14:23:00.000Z",
+#       "modifiedAt":   "2026-09-01T14:23:01.500Z"
+#     }
+#   ]
+# }
+
+###
+
+### 3.2 Filter requests by customer and status
+GET {{vcpPath}}/PricingRequests?$filter=customer_customerNo eq '0000100001' and status eq 'COMPLETED'&$select=ID,requestDate,status,customerName,salesOrg&$top=10
+Authorization: {{viewerAuth}}
+
+###
+
+### 3.3 Single request — expand items and nested response
+# Replace <request-id> with a real UUID from 3.1
+GET {{vcpPath}}/PricingRequests/<request-id>?$expand=items,response($expand=items)
+Authorization: {{managerAuth}}
+
+# ── EXPECTED RESPONSE (200 OK) ────────────────────────────────────────────────
+ {
+   "ID":           "c3d4e5f6-a7b8-9012-cdef-123456789012",
+   "requestDate":  "2026-09-01T14:23:00.000Z",
+   "customerName": "Merck Test Customer",
+   "salesOrg":     "US01",
+   "status":       "COMPLETED",
+   "source":       "WEBSHOP",
+   "items": [
+     {
+       "ID":             "d4e5f6a7-b8c9-0123-def0-234567890123",
+       "lineItem":       10,
+       "quantity":       5.000,
+       "unit":           "KG",
+       "requestedPrice": 12.50,
+       "currency":       "USD",
+       "material_materialNo": "000000000100000001"
+     }
+   ],
+   "response": {
+     "ID":            "e5f6a7b8-c9d0-1234-ef01-345678901234",
+     "responseDate":  "2026-09-01T14:23:01.200Z",
+     "totalNetValue": 55.00,
+     "currency":      "USD",
+     "validUntil":    "2026-09-30",
+     "items": [
+       {
+         "ID":            "f6a7b8c9-d0e1-2345-f012-456789012345",
+         "lineItem":      10,
+         "quantity":      5.000,
+         "unit":          "KG",
+         "netPrice":      11.00,
+         "discount":      -5.00,
+         "conditionType": "ZRCU",
+         "scaleApplied":  false,
+         "currency":      "USD"
+       }
+     ]
+   }
+ }
+
+###
+
+### 3.4 List all pricing request items — top 50, ordered by line
+#
+# ── RESPONSE SCHEMA (VCPRequestItems) ────────────────────────────────────────
+# Field               | Type          | Description
+# --------------------|---------------|---------------------------------------
+# ID                  | UUID          | Auto-generated (cuid)
+# request_ID          | UUID          | Parent VCPRequest FK
+# lineItem            | Integer       | SAP item number (10, 20, 30...)
+# material_materialNo | String(40)    | FK to Materials (MATNR)
+# quantity            | Decimal(13,3) | Requested quantity
+# unit                | String(3)     | Unit of measure (KG, EA, L...)
+# requestedPrice      | Decimal(15,2) | Price sent by webshop (for comparison)
+# currency            | String(3)     | ISO currency code
+#
+GET {{vcpPath}}/PricingRequestItems?$top=50&$orderby=lineItem asc
+Authorization: {{managerAuth}}
+
+###
+
+### 3.5 Request items for one specific request — with material description
+GET {{vcpPath}}/PricingRequestItems?$filter=request_ID eq '<request-id>'&$expand=material($select=materialNo,description)
+Authorization: {{managerAuth}}
+
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# SECTION 4 — PRICING RESPONSES  (read-only)
+# Role required: VCPManager or VCPViewer
+# ═══════════════════════════════════════════════════════════════════════════════
+
+### 4.1 List all VCP responses — latest 20
+#
+# ── RESPONSE SCHEMA (VCPResponse entity) ─────────────────────────────────────
+# Field         | Type          | Description
+# --------------|---------------|----------------------------------------------
+# ID            | UUID          | Auto-generated (cuid)
+# request_ID    | UUID          | FK to parent VCPRequest
+# responseDate  | DateTime      | Timestamp when VCP responded
+# totalNetValue | Decimal(15,2) | Sum of all item net values
+# currency      | String(3)     | ISO currency code (e.g. USD)
+# validUntil    | Date          | Response validity end date
+#
+GET {{vcpPath}}/PricingResponses?$top=20&$orderby=responseDate desc
+Authorization: {{managerAuth}}
+
+# ── EXPECTED RESPONSE (200 OK) ────────────────────────────────────────────────
+# {
+#   "@odata.context": "$metadata#PricingResponses",
+#   "value": [
+#     {
+#       "ID":            "e5f6a7b8-c9d0-1234-ef01-345678901234",
+#       "request_ID":    "c3d4e5f6-a7b8-9012-cdef-123456789012",
+#       "responseDate":  "2026-09-01T14:23:01.200Z",
+#       "totalNetValue": 55.00,
+#       "currency":      "USD",
+#       "validUntil":    "2026-09-30"
+#     }
+#   ]
+# }
+
+###
+
+### 4.2 Single VCP response — expand response items
+# Replace <response-id> with a real UUID from 4.1
+GET {{vcpPath}}/PricingResponses/<response-id>?$expand=items
+Authorization: {{managerAuth}}
+
+###
+
+### 4.3 Response items — filter by winning condition type
+#
+# ── RESPONSE SCHEMA (VCPResponseItems entity) ────────────────────────────────
+# Field               | Type          | Description
+# --------------------|---------------|----------------------------------------
+# ID                  | UUID          | Auto-generated (cuid)
+# response_ID         | UUID          | FK to parent VCPResponse
+# lineItem            | Integer       | SAP item number (10, 20, 30...)
+# material_materialNo | String(40)    | FK to Materials (MATNR)
+# quantity            | Decimal(13,3) | Priced quantity
+# unit                | String(3)     | Unit of measure (KG, EA, L...)
+# netPrice            | Decimal(15,2) | ZR00 net price per unit from VCP
+# discount            | Decimal(5,2)  | Discount % applied (negative = discount)
+# conditionType       | String(4)     | Winning condition: ZR02 | ZRCU | ZMAT | ZMPH...
+# scaleApplied        | Boolean       | true if a quantity scale was used
+# currency            | String(3)     | ISO currency code
+#
+GET {{vcpPath}}/PricingResponseItems?$filter=conditionType eq 'ZRCU'&$top=20
+Authorization: {{managerAuth}}
+
+# ── EXPECTED RESPONSE (200 OK) ────────────────────────────────────────────────
+# {
+#   "@odata.context": "$metadata#PricingResponseItems",
+#   "value": [
+#     {
+#       "ID":            "f6a7b8c9-d0e1-2345-f012-456789012345",
+#       "response_ID":   "e5f6a7b8-c9d0-1234-ef01-345678901234",
+#       "lineItem":      10,
+#       "material_materialNo": "000000000100000001",
+#       "quantity":      5.000,
+#       "unit":          "KG",
+#       "netPrice":      11.00,
+#       "discount":      -5.00,
+#       "conditionType": "ZRCU",
+#       "scaleApplied":  false,
+#       "currency":      "USD"
+#     }
+#   ]
+# }
+
+###
+
+### 4.4 Response items — where a price scale was applied
+GET {{vcpPath}}/PricingResponseItems?$filter=scaleApplied eq true&$select=ID,lineItem,netPrice,discount,conditionType,currency
+Authorization: {{viewerAuth}}
+
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# SECTION 5 — CONDITIONS  (Pricing condition lookup — debug)
+# Role required: VCPManager
+# ═══════════════════════════════════════════════════════════════════════════════
+
+### 5.1 Active conditions for a specific customer
+#
+# ── RESPONSE SCHEMA (Conditions projection on PricingConditions) ──────────────
+# Field          | Type          | Description
+# ---------------|---------------|----------------------------------------------
+# ID             | UUID          | Auto-generated (cuid)
+# conditionType  | String(4)     | SAP condition type: ZR02 | ZR00 | ZRCU | ZMAT | ZMPH | ZMPG | RA01
+# salesOrg       | String(4)     | Sales Organisation (VKORG)
+# distributionCh | String(2)     | Distribution Channel (VTWEG)
+# customer_customerNo | String(10)| FK to Customers (null for material-only conditions)
+# customerName   | String        | Computed from customer.name
+# material_materialNo | String(40)| FK to Materials (null for header conditions)
+# materialDesc   | String        | Computed from material.description
+# validFrom      | Date          | Condition validity start
+# validTo        | Date          | Condition validity end (9999-12-31 = open)
+# amount         | Decimal(15,2) | Condition rate / price
+# currency       | String(3)     | ISO currency code
+# scaleBasis     | String(1)     | Scale base type (C=Quantity, B=Value...)
+# conditionUnit  | String(3)     | Unit for amount (KG, EA, %)
+# isDeleted      | Boolean       | SLT soft-delete flag (true = inactive in S/4)
+# createdAt      | DateTime      | managed — set on INSERT
+# modifiedAt     | DateTime      | managed — set on PATCH
+#
+GET {{vcpPath}}/Conditions?$filter=customer_customerNo eq '0000100001' and isDeleted eq false&$top=50
+Authorization: {{managerAuth}}
+
+# ── EXPECTED RESPONSE (200 OK) ────────────────────────────────────────────────
+# {
+#   "@odata.context": "$metadata#Conditions",
+#   "value": [
+#     {
+#       "ID":             "a0b1c2d3-e4f5-6789-abcd-ef0123456789",
+#       "conditionType":  "ZR02",
+#       "salesOrg":       "US01",
+#       "distributionCh": "10",
+#       "customer_customerNo": "0000100001",
+#       "customerName":   "Merck Test Customer",
+#       "material_materialNo": "000000000100000001",
+#       "materialDesc":   "Test Chemical Material",
+#       "validFrom":      "2026-01-01",
+#       "validTo":        "2026-12-31",
+#       "amount":         12.50,
+#       "currency":       "USD",
+#       "scaleBasis":     "C",
+#       "conditionUnit":  "KG",
+#       "isDeleted":      false,
+#       "createdAt":      "2026-01-01T00:00:00.000Z",
+#       "modifiedAt":     "2026-01-01T00:00:00.000Z"
+#     }
+#   ]
+# }
+
+###
+
+### 5.2 Conditions by type and sales org
+GET {{vcpPath}}/Conditions?$filter=conditionType eq 'ZR02' and salesOrg eq 'US01'&$select=ID,conditionType,customerName,materialDesc,amount,currency,validFrom,validTo&$orderby=validFrom desc
+Authorization: {{managerAuth}}
+
+###
+
+### 5.3 Conditions valid on a specific date
+GET {{vcpPath}}/Conditions?$filter=validFrom le 2026-09-01 and validTo ge 2026-09-01 and isDeleted eq false&$top=20
+Authorization: {{managerAuth}}
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# SECTION 6 — AUDIT LOG
+# Role required: VCPManager or VCPViewer
+# ═══════════════════════════════════════════════════════════════════════════════
+
+### 6.1 Latest 50 log entries
+#
+# ── RESPONSE SCHEMA (Log projection on PricingLog) ───────────────────────────
+# Field      | Type      | Description
+# -----------|-----------|------------------------------------------------------
+# ID         | UUID      | Auto-generated (cuid)
+# request_ID | UUID      | FK to VCPRequest (null for batch job logs)
+# requestID  | UUID      | Computed alias of request.ID
+# job_ID     | UUID      | FK to PriceListJob (null for webshop logs)
+# action     | String(50)| What was done: GENERATE | SEND_CPI | DOWNLOAD...
+# message    | String(500)| Human-readable detail message
+# severity   | String(10) | INFO | WARN | ERROR
+# loggedBy   | String(100)| User or system principal that triggered the action
+# createdAt  | DateTime  | managed — set on INSERT
+# modifiedAt | DateTime  | managed — set on PATCH
+#
+GET {{vcpPath}}/Log?$top=50&$orderby=createdAt desc
+Authorization: {{managerAuth}}
+
+# ── EXPECTED RESPONSE (200 OK) ────────────────────────────────────────────────
+# {
+#   "@odata.context": "$metadata#Log",
+#   "value": [
+#     {
+#       "ID":         "b1c2d3e4-f5a6-7890-bcde-f01234567890",
+#       "job_ID":     "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+#       "request_ID": null,
+#       "requestID":  null,
+#       "action":     "GENERATE",
+#       "message":    "Job completed: 4800 records, 5 batches, CSV 1.2MB",
+#       "severity":   "INFO",
+#       "loggedBy":   "VCPManager",
+#       "createdAt":  "2026-09-01T14:30:00.000Z",
+#       "modifiedAt": "2026-09-01T14:30:00.000Z"
+#     }
+#   ]
+# }
+
+###
+
+### 6.2 Filter log — ERROR severity only
+GET {{vcpPath}}/Log?$filter=severity eq 'ERROR'&$top=20&$orderby=createdAt desc
+Authorization: {{viewerAuth}}
+
+###
+
+### 6.3 Log entries for a specific batch job
+GET {{vcpPath}}/Log?$filter=job_ID eq '{{jobId}}'&$orderby=createdAt asc
+Authorization: {{managerAuth}}
+
+###
+
+### 6.4 Log entries for a specific webshop pricing request
+GET {{vcpPath}}/Log?$filter=requestID eq '<request-id>'&$select=ID,action,message,severity,loggedBy,createdAt
+Authorization: {{managerAuth}}
+
