@@ -17,8 +17,13 @@ const os  = require('os');
 module.exports = cds.service.impl(async function (srv) {
 
   // ── Entity references ────────────────────────────────────────────────────────
-  const { PriceListJobs, PriceListPackages, Customers, Materials } =
-    cds.entities('merck.vcp');
+  // CAP v9: cds.entities() was removed. Use cds.model.definitions directly,
+  // which is always populated by the time cds.service.impl() is executed.
+  const PriceListJobs     = cds.model.definitions['merck.vcp.PriceListJobs'];
+  const PriceListPackages = cds.model.definitions['merck.vcp.PriceListPackages'];
+  const PricingLog        = cds.model.definitions['merck.vcp.PricingLog'];
+  const Customers         = cds.model.definitions['merck.vcp.Customers'];
+  const Materials         = cds.model.definitions['merck.vcp.Materials'];
 
   // ── Startup: recover orphaned RUNNING jobs ───────────────────────────────────
   // If the CAP process restarted mid-job, those jobs are stuck in RUNNING.
@@ -27,8 +32,7 @@ module.exports = cds.service.impl(async function (srv) {
     try {
       const stale = new Date(Date.now() - 30 * 60 * 1000).toISOString();
       const orphans = await SELECT.from(PriceListJobs)
-        .where({ status: 'RUNNING' })
-        .and(`modifiedAt <= '${stale}'`);
+        .where({ status: 'RUNNING', modifiedAt: { '<=': stale } });
       if (orphans.length) {
         console.warn(`[VCP] Recovering ${orphans.length} orphaned job(s)`);
         for (const j of orphans)
@@ -54,7 +58,7 @@ module.exports = cds.service.impl(async function (srv) {
       salesOrg, customerNo, validDate,
       materialType, materialPricingGroup, materialGroup3,
       materialNo, shipTo, oldProductHierarchy, newProductHierarchy,
-      division, deliveringPlant, materialStatus, includeTax
+      division, deliveringPlant, materialStatus
     } = req.data;
 
     // Validate mandatory fields
@@ -69,7 +73,6 @@ module.exports = cds.service.impl(async function (srv) {
       salesOrg,
       customerNo,
       validDate,
-      includeTax:    !!includeTax,
       processedPkgs: 0
     });
 
@@ -142,6 +145,7 @@ module.exports = cds.service.impl(async function (srv) {
 
     try {
       await _updateJob(jobId, { status: 'RUNNING' });
+      await _log(jobId, null, 'JOB_STARTED', `Job started for salesOrg=${params.salesOrg} customer=${params.customerNo}`, 'INFO');
 
       // ── Step 1: Query combined CV ──────────────────────────────────────────
       // Production : SELECT from HANA CV_PRICE_LIST_01
@@ -153,11 +157,14 @@ module.exports = cds.service.impl(async function (srv) {
           status: 'DONE', totalRecords: 0, totalPackages: 0, processedPkgs: 0,
           csvData: Buffer.from('No records found for the given selection', 'utf8')
         });
+        await _log(jobId, null, 'JOB_DONE', 'No records found — job completed with empty result', 'WARN');
         return;
       }
 
       // ── Step 2: Split into BATCH_SIZE sub-batches ─────────────────────────
-      const BATCH_SIZE = parseInt(process.env.BATCH_SIZE || '1000', 10);
+      // Default 100 so that 1000 materials → 10 packages sent sequentially to CPI.
+      // Override with env var BATCH_SIZE for testing or production tuning.
+      const BATCH_SIZE = parseInt(process.env.BATCH_SIZE || '100', 10);
       const batches    = _chunkArray(cvRows, BATCH_SIZE);
 
       await _updateJob(jobId, {
@@ -167,32 +174,58 @@ module.exports = cds.service.impl(async function (srv) {
 
       console.log(`[VCP] Job ${jobId}: ${cvRows.length} records → ${batches.length} batches of ${BATCH_SIZE}`);
 
-      // ── Steps 3-9 + 10-11: Loop per sub-batch ─────────────────────────────
+      // ── Steps 3-9 + 10-11: Loop per sub-batch — sequential: send → wait → next ──
       for (let i = 0; i < batches.length; i++) {
-        const batch = batches[i];
-        const pkgId = cds.utils.uuid();
+        const batch      = batches[i];
+        const pkgId      = cds.utils.uuid();
+        const fromRecord = i * BATCH_SIZE + 1;             // 1-based start index (global)
+        const toRecord   = fromRecord + batch.length - 1;  // 1-based end index (global)
 
-        // Track package start
+        // ── INSERT package record — status SENT, range recorded upfront ─────
         await INSERT.into(PriceListPackages).entries({
           ID:           pkgId,
           job_ID:       jobId,
           packageIndex: i + 1,
           status:       'SENT',
           recordCount:  batch.length,
-          sentAt:       new Date().toISOString()
+          fromRecord,
+          toRecord,
+          sentAt:       new Date().toISOString(),
+          retryCount:   0
         });
+        await _log(jobId, pkgId, 'PKG_SENT',
+          `Package ${i+1}/${batches.length} sent to CPI — items ${fromRecord}–${toRecord} (${batch.length} records)`, 'INFO');
 
         // Build VCP payload (KOMK + KOMP attributes per item)
         const batchPayload = _buildBatchPayload(batch, params);
 
-        // Send to CPI: CPI splits into ≤100-item VCP chunks, returns raw conditions
-        const cpiResponse = await _sendToCPI(batchPayload);
+        // Send to CPI and await response before processing next package (sequential).
+        // Pass pkgId so retryCount can be updated in DB on transient failures.
+        const cpiResponse = await _sendToCPI(batchPayload, pkgId);
 
-        // Mark package received
+        // ── Persist CPI response metadata into PriceListPackages ────────────
+        // packageStatus is returned by real CPI and by mock-cpi.js.
+        // Store successItems / errorItems / cpiMessageId for audit + retry analysis.
+        const pkgStatus = cpiResponse.packageStatus || {};
         await UPDATE(PriceListPackages, pkgId).set({
-          status:      'RECEIVED',
-          receivedAt:  new Date().toISOString()
+          status:       'RECEIVED',
+          receivedAt:   new Date().toISOString(),
+          successItems: pkgStatus.successItems != null ? pkgStatus.successItems : batch.length,
+          errorItems:   pkgStatus.errorItems   != null ? pkgStatus.errorItems   : 0,
+          cpiMessageId: pkgStatus.cpiMessageId || pkgStatus.messageId || null
         });
+        await _log(jobId, pkgId, 'PKG_RECEIVED',
+          `Package ${i+1} received from CPI (items ${fromRecord}–${toRecord}) — success=${pkgStatus.successItems ?? batch.length} errors=${pkgStatus.errorItems ?? 0}`, 'INFO');
+
+        // ── Log any item-level VCP errors returned by CPI ───────────────────
+        if (cpiResponse.pricedItems) {
+          for (const item of cpiResponse.pricedItems) {
+            if (item.calculationStatus && item.calculationStatus !== 'Successful') {
+              await _log(jobId, pkgId, 'VCP_ERROR',
+                `Item ${item.itemId || item.matnr}: calculationStatus=${item.calculationStatus}`, 'ERROR', item.itemId || null);
+            }
+          }
+        }
 
         // D-03: All B2B logic in CAP — extract conditions, calculate, enrich
         const outputRows = _mapResponseToOutputRows(cpiResponse, batch, params);
@@ -207,15 +240,23 @@ module.exports = cds.service.impl(async function (srv) {
         console.log(`[VCP] Job ${jobId}: batch ${i + 1}/${batches.length} done`);
       }
 
-      // ── Step 12: Read temp file, save to DB, clean up ─────────────────────
+      // ── Step 12: Read temp file, save to DB blob + write Final_Price_File.csv ──
       const csvContent = fs.readFileSync(tmpFile, 'utf8');
       fs.unlinkSync(tmpFile);   // clean up /tmp
+
+      // ── Write Final_Price_File.csv to db/data/ for inspection and handoff ──
+      // Path resolves to <project-root>/db/data/Final_Price_File.csv
+      const finalFilePath = require('path').resolve(__dirname, '../db/data/Final_Price_File.csv');
+      fs.writeFileSync(finalFilePath, csvContent, 'utf8');
+      console.log(`[VCP] Job ${jobId}: Final_Price_File.csv written → ${finalFilePath}`);
 
       await _updateJob(jobId, {
         status:  'DONE',
         csvData: Buffer.from(csvContent, 'utf8')
         // Phase 2: replace csvData BLOB with BTP Object Store upload + store URL
       });
+      await _log(jobId, null, 'JOB_DONE',
+        `Job completed — ${cvRows.length} materials priced across ${batches.length} package(s) → Final_Price_File.csv written`, 'INFO');
 
       console.log(`[VCP] Job ${jobId}: DONE (${cvRows.length} materials priced)`);
 
@@ -228,6 +269,8 @@ module.exports = cds.service.impl(async function (srv) {
         status:       'FAILED',
         errorMessage: String(err?.message || err).substring(0, 1000)
       });
+      await _log(jobId, null, 'JOB_FAILED',
+        String(err?.message || err).substring(0, 490), 'ERROR');
     }
   }
 
@@ -514,11 +557,12 @@ module.exports = cds.service.impl(async function (srv) {
 
   // ── _sendToCPI ───────────────────────────────────────────────────────────────
   // Sends the batch payload to CPI. CPI's role (simplified by D-03):
-  //   1. Receive batch (≤1000 items)
-  //   2. Split into chunks of ≤100 items
-  //   3. Call VCP Stateless Pricing API per chunk
-  //   4. Collect raw VCP responses (items[].conditions[])
-  //   5. Return raw pricedItems to CAP
+  //   1. Receive batch (≤100 items)
+  //   2. Call VCP Stateless Pricing API
+  //   3. Collect raw VCP responses (items[].conditions[])
+  //   4. Return raw pricedItems to CAP
+  //
+  // pkgId: UUID of the PriceListPackages row — retryCount is incremented in DB on each retry.
   //
   // ╔════════════════════════════════════════════════════════════╗
   // ║  TO SWITCH TO REAL CPI (when iFlow is ready):             ║
@@ -526,7 +570,7 @@ module.exports = cds.service.impl(async function (srv) {
   // ║  2. Set CPI_USER and CPI_PASSWORD in .env                 ║
   // ║  3. The stub auto-disables when CPI_IFLOW_URL is set      ║
   // ╚════════════════════════════════════════════════════════════╝
-  async function _sendToCPI(batchPayload) {
+  async function _sendToCPI(batchPayload, pkgId) {
     const cpiUrl  = process.env.CPI_IFLOW_URL;
     const cpiUser = process.env.CPI_USER;
     const cpiPwd  = process.env.CPI_PASSWORD;
@@ -546,7 +590,7 @@ module.exports = cds.service.impl(async function (srv) {
 
     while (attempt < maxRetries) {
       try {
-        // Note: 'node-fetch' or global fetch (Node 18+)
+        // Note: global fetch available in Node 18+
         const http_fetch = globalThis.fetch ||
           (() => { throw new Error('fetch not available — use Node 18+ or install node-fetch'); })();
 
@@ -567,6 +611,10 @@ module.exports = cds.service.impl(async function (srv) {
       } catch (err) {
         attempt++;
         if (attempt >= maxRetries) throw err;
+        // Persist retry count into PriceListPackages for audit visibility
+        if (pkgId) {
+          try { await UPDATE(PriceListPackages, pkgId).set({ retryCount: attempt }); } catch (_) {}
+        }
         console.warn(`[VCP] CPI attempt ${attempt} failed: ${err.message}. Retrying in ${delays[attempt-1]}ms...`);
         await new Promise(r => setTimeout(r, delays[attempt - 1]));
       }
@@ -760,6 +808,32 @@ module.exports = cds.service.impl(async function (srv) {
   // Convenience wrapper for UPDATE PriceListJobs.
   async function _updateJob(jobId, fields) {
     await UPDATE(PriceListJobs, jobId).set(fields);
+  }
+
+
+  // ── _log ─────────────────────────────────────────────────────────────────────
+  // Writes one row to PricingLog.
+  // action    : e.g. 'JOB_STARTED', 'PKG_SENT', 'PKG_RECEIVED', 'VCP_ERROR',
+  //             'JOB_DONE', 'JOB_FAILED'
+  // severity  : 'INFO' | 'WARN' | 'ERROR'
+  // itemId    : MATNR for item-level errors, null for job/package-level entries
+  // Never throws — log failures must not abort the main pipeline.
+  async function _log(jobId, pkgId, action, message, severity, itemId) {
+    try {
+      await INSERT.into(PricingLog).entries({
+        ID:        cds.utils.uuid(),
+        job_ID:    jobId,
+        pkg_ID:    pkgId  || null,
+        itemId:    itemId || null,
+        action,
+        message:   String(message || '').substring(0, 500),
+        severity:  severity || 'INFO',
+        loggedBy:  'VCP_COCKPIT'
+      });
+    } catch (e) {
+      // Never let log failures kill the main pipeline
+      console.warn('[VCP] _log failed:', e.message);
+    }
   }
 
 }); // end module.exports

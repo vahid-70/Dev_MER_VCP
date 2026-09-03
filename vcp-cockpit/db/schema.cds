@@ -247,7 +247,6 @@ entity PriceListJobs : cuid, managed {
       division         : String(2);                // MVKE-SPART (single)
       deliveringPlant  : String(4);                // KNMT-WERKS / MVKE-DWERK
       matStatus        : String(2);                // MARA-MSTAE
-      includeTax       : Boolean     default false; // if true → use Tax_Determination result
 
   // ── Progress counters ──────────────────────────────────────────────────────
       totalRecords     : Integer;    // materials returned by CV query
@@ -274,6 +273,8 @@ entity PriceListPackages : cuid {
                            PENDING; SENT; RECEIVED; FAILED;
                          };
       recordCount      : Integer;    // materials in this sub-batch (last may be < BATCH_SIZE)
+      fromRecord       : Integer;    // 1-based global index of first item in this package
+      toRecord         : Integer;    // 1-based global index of last item in this package
       successItems     : Integer;    // items priced OK — from CPI packageStatus.successItems
       errorItems       : Integer;    // items that failed — from CPI packageStatus.errorItems
       sentAt           : Timestamp;  // when HTTP POST to CPI was initiated

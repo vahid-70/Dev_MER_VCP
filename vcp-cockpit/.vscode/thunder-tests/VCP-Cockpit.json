@@ -1,0 +1,167 @@
+﻿{
+  "clientName": "Thunder Client",
+  "collectionName": "VCP Cockpit",
+  "collectionId": "vcp-cockpit-collection-001",
+  "dateExported": "2026-09-02",
+  "version": "1.2",
+  "folders": [
+    { "id": "folder-01", "name": "1 - generatePriceList (Action)", "containerId": "", "sortNum": 1 },
+    { "id": "folder-02", "name": "2 - getPriceListStatus (Function)", "containerId": "", "sortNum": 2 },
+    { "id": "folder-03", "name": "3 - downloadPriceList (Action)", "containerId": "", "sortNum": 3 },
+    { "id": "folder-04", "name": "4 - OData Entity Sets (Read)", "containerId": "", "sortNum": 4 }
+  ],
+  "requests": [
+    {
+      "id": "req-01", "colId": "vcp-cockpit-collection-001", "containerId": "folder-01",
+      "name": "generatePriceList â€” mandatory only", "sortNum": 1,
+      "url": "http://localhost:4004/vcp/generatePriceList",
+      "method": "POST",
+      "headers": [{ "name": "Content-Type", "value": "application/json" }],
+      "body": { "type": "json", "raw": "{\n  \"salesOrg\":   \"7429\",\n  \"customerNo\": \"s-25457429\",\n  \"validDate\":  \"2026-09-02\"\n}" },
+      "tests": [
+        { "type": "res-code", "action": "equal", "value": "200" },
+        { "type": "res-body", "custom": "$.value.status", "action": "equal", "value": "PENDING" }
+      ]
+    },
+    {
+      "id": "req-02", "colId": "vcp-cockpit-collection-001", "containerId": "folder-01",
+      "name": "generatePriceList â€” with optional filters", "sortNum": 2,
+      "url": "http://localhost:4004/vcp/generatePriceList",
+      "method": "POST",
+      "headers": [{ "name": "Content-Type", "value": "application/json" }],
+      "body": { "type": "json", "raw": "{\n  \"salesOrg\":        \"7429\",\n  \"customerNo\":      \"s-25457429\",\n  \"validDate\":       \"2026-09-02\",\n  \"materialType\":    \"8439\",\n  \"matPricingGroup\": \"39\",\n  \"matStatus\":       \"39\"\n}" },
+      "tests": [
+        { "type": "res-code", "action": "equal", "value": "200" },
+        { "type": "res-body", "custom": "$.value.status", "action": "equal", "value": "PENDING" }
+      ]
+    },
+    {
+      "id": "req-03", "colId": "vcp-cockpit-collection-001", "containerId": "folder-01",
+      "name": "generatePriceList â€” 400 missing salesOrg", "sortNum": 3,
+      "url": "http://localhost:4004/vcp/generatePriceList",
+      "method": "POST",
+      "headers": [{ "name": "Content-Type", "value": "application/json" }],
+      "body": { "type": "json", "raw": "{\n  \"customerNo\": \"s-25457429\",\n  \"validDate\":  \"2026-09-02\"\n}" },
+      "tests": [{ "type": "res-code", "action": "equal", "value": "400" }]
+    },
+    {
+      "id": "req-04", "colId": "vcp-cockpit-collection-001", "containerId": "folder-01",
+      "name": "generatePriceList â€” 400 missing customerNo", "sortNum": 4,
+      "url": "http://localhost:4004/vcp/generatePriceList",
+      "method": "POST",
+      "headers": [{ "name": "Content-Type", "value": "application/json" }],
+      "body": { "type": "json", "raw": "{\n  \"salesOrg\":  \"7429\",\n  \"validDate\": \"2026-09-02\"\n}" },
+      "tests": [{ "type": "res-code", "action": "equal", "value": "400" }]
+    },
+    {
+      "id": "req-05", "colId": "vcp-cockpit-collection-001", "containerId": "folder-01",
+      "name": "generatePriceList â€” 400 missing validDate", "sortNum": 5,
+      "url": "http://localhost:4004/vcp/generatePriceList",
+      "method": "POST",
+      "headers": [{ "name": "Content-Type", "value": "application/json" }],
+      "body": { "type": "json", "raw": "{\n  \"salesOrg\":   \"7429\",\n  \"customerNo\": \"s-25457429\"\n}" },
+      "tests": [{ "type": "res-code", "action": "equal", "value": "400" }]
+    }
+    ,
+    {
+      "id": "req-06", "colId": "vcp-cockpit-collection-001", "containerId": "folder-02",
+      "name": "getPriceListStatus â€” paste jobId in URL", "sortNum": 1,
+      "url": "http://localhost:4004/vcp/getPriceListStatus(jobId='PASTE-JOB-ID-HERE')",
+      "method": "GET",
+      "headers": [],
+      "body": { "type": "none", "raw": "" },
+      "tests": [
+        { "type": "res-code", "action": "equal", "value": "200" },
+        { "type": "res-body", "custom": "$.value.progressPct", "action": "isNumber", "value": "" }
+      ]
+    },
+    {
+      "id": "req-07", "colId": "vcp-cockpit-collection-001", "containerId": "folder-02",
+      "name": "getPriceListStatus â€” 404 unknown jobId", "sortNum": 2,
+      "url": "http://localhost:4004/vcp/getPriceListStatus(jobId='00000000-0000-0000-0000-000000000000')",
+      "method": "GET",
+      "headers": [],
+      "body": { "type": "none", "raw": "" },
+      "tests": [{ "type": "res-code", "action": "equal", "value": "404" }]
+    },
+    {
+      "id": "req-08", "colId": "vcp-cockpit-collection-001", "containerId": "folder-03",
+      "name": "downloadPriceList â€” paste jobId in body", "sortNum": 1,
+      "url": "http://localhost:4004/vcp/downloadPriceList",
+      "method": "POST",
+      "headers": [{ "name": "Content-Type", "value": "application/json" }],
+      "body": { "type": "json", "raw": "{\n  \"jobId\": \"PASTE-JOB-ID-HERE\"\n}" },
+      "tests": [
+        { "type": "res-code", "action": "equal", "value": "200" },
+        { "type": "res-body", "custom": "$.value.csvContent", "action": "contains", "value": "Effective Date" }
+      ]
+    },
+    {
+      "id": "req-09", "colId": "vcp-cockpit-collection-001", "containerId": "folder-03",
+      "name": "downloadPriceList â€” 409 job not DONE yet", "sortNum": 2,
+      "url": "http://localhost:4004/vcp/downloadPriceList",
+      "method": "POST",
+      "headers": [{ "name": "Content-Type", "value": "application/json" }],
+      "body": { "type": "json", "raw": "{\n  \"jobId\": \"00000000-0000-0000-0000-000000000000\"\n}" },
+      "tests": [{ "type": "res-code", "action": "equal", "value": "404" }]
+    },
+    {
+      "id": "req-10", "colId": "vcp-cockpit-collection-001", "containerId": "folder-04",
+      "name": "List PriceListJobs â€” top 5 newest", "sortNum": 1,
+      "url": "http://localhost:4004/vcp/PriceListJobs?$top=5&$orderby=createdAt desc",
+      "method": "GET",
+      "headers": [],
+      "body": { "type": "none", "raw": "" },
+      "tests": [{ "type": "res-code", "action": "equal", "value": "200" }]
+    },
+    {
+      "id": "req-11", "colId": "vcp-cockpit-collection-001", "containerId": "folder-04",
+      "name": "List PriceListJobs â€” filter status DONE", "sortNum": 2,
+      "url": "http://localhost:4004/vcp/PriceListJobs?$filter=status eq 'DONE'&$top=5",
+      "method": "GET",
+      "headers": [],
+      "body": { "type": "none", "raw": "" },
+      "tests": [{ "type": "res-code", "action": "equal", "value": "200" }]
+    },
+    {
+      "id": "req-12", "colId": "vcp-cockpit-collection-001", "containerId": "folder-04",
+      "name": "List PriceListJobs â€” filter status FAILED", "sortNum": 3,
+      "url": "http://localhost:4004/vcp/PriceListJobs?$filter=status eq 'FAILED'&$top=5",
+      "method": "GET",
+      "headers": [],
+      "body": { "type": "none", "raw": "" },
+      "tests": [{ "type": "res-code", "action": "equal", "value": "200" }]
+    },
+    {
+      "id": "req-13", "colId": "vcp-cockpit-collection-001", "containerId": "folder-04",
+      "name": "List PriceListPackages â€” top 5", "sortNum": 4,
+      "url": "http://localhost:4004/vcp/PriceListPackages?$top=5",
+      "method": "GET",
+      "headers": [],
+      "body": { "type": "none", "raw": "" },
+      "tests": [{ "type": "res-code", "action": "equal", "value": "200" }]
+    },
+    {
+      "id": "req-14", "colId": "vcp-cockpit-collection-001", "containerId": "folder-04",
+      "name": "Get single Job by ID (seed DONE job)", "sortNum": 5,
+      "url": "http://localhost:4004/vcp/PriceListJobs(22622950-5d99-40f0-a6c1-367cdacb58c8)",
+      "method": "GET",
+      "headers": [],
+      "body": { "type": "none", "raw": "" },
+      "tests": [
+        { "type": "res-code", "action": "equal", "value": "200" },
+        { "type": "res-body", "custom": "$.status", "action": "equal", "value": "DONE" }
+      ]
+    },
+    {
+      "id": "req-15", "colId": "vcp-cockpit-collection-001", "containerId": "folder-04",
+      "name": "Get Job + expand packages (seed DONE job)", "sortNum": 6,
+      "url": "http://localhost:4004/vcp/PriceListJobs(22622950-5d99-40f0-a6c1-367cdacb58c8)?$expand=packages",
+      "method": "GET",
+      "headers": [],
+      "body": { "type": "none", "raw": "" },
+      "tests": [{ "type": "res-code", "action": "equal", "value": "200" }]
+    }
+  ]
+}
+

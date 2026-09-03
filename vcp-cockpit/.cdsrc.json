@@ -2,10 +2,10 @@
   "requires": {
     "db": {
       "kind": "sqlite",
-      "credentials": { "url": "db/vcp-local.db" }
+      "credentials": { "url": "db/vcp-local.db" },
+      "schema_evolution": "auto"
     }
   },
   "auth": { "kind": "mocked" },
   "i18n": { "default_language": "en" }
-  
 }

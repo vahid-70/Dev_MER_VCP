@@ -6,6 +6,7 @@ gen/
 .cdsrc-private.json
 default-*.json
 *.sqlite
+*.db
 
 # MTA
 mta_archives/
@@ -14,6 +15,15 @@ mta_archives/
 
 # Other
 .DS_Store
+
+# Generated output — never commit these
+db/data/Final_Price_File.csv
+
+# Runtime-table CSVs must NOT exist — if present, cds deploy wipes the DB tables
+# These files are intentionally deleted. Do not re-create them.
+db/data/merck.vcp-PriceListJobs.csv
+db/data/merck.vcp-PriceListPackages.csv
+db/data/merck.vcp-PricingLog.csv
 
 # @cap-js/cds-typer
 @cds-models

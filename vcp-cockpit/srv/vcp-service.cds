@@ -33,6 +33,9 @@ service VCPService @(path: '/vcp') {
   @readonly
   entity PriceListPackages as projection on vcp.PriceListPackages;
 
+  @readonly
+  entity PricingLog        as projection on vcp.PricingLog;
+
 
   // ── Action: Trigger B2B Price File generation ─────────────────────────────
   // POST /vcp/generatePriceList
@@ -62,11 +65,11 @@ service VCPService @(path: '/vcp') {
     newProdHier      : String(18),   // MARA-ZZPRODH4
     division         : String(2),    // MVKE-SPART        — single
     deliveringPlant  : String(4),    // KNMT-WERKS/MVKE-DWERK
-    matStatus        : String(2),    // MARA-MSTAE
-    includeTax       : Boolean       // true → Tax_Determination CV used
+    matStatus        : String(2)     // MARA-MSTAE
   ) returns {
-    jobId  : UUID;
-    status : String;   // always 'PENDING' on success
+    jobId         : UUID;
+    totalPackages : Integer;   // D-10: UI shows 'sending package X of N' immediately
+    status        : String;    // always 'PENDING' on success
   };
 
 
